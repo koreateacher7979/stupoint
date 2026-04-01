@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>학생 성장 관리 실시간 대시보드</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;700&display=swap');
+        body { font-family: 'Pretendard', sans-serif; background-color: #f8fafc; }
+        .glass-card { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px); border-radius: 0.75rem; border: 1px solid rgba(226, 232, 240, 1); }
+        .praise-bg { background-color: #ecfdf5; color: #065f46; }
+        .regret-bg { background-color: #fef2f2; color: #991b1b; }
+        .loader { border-top-color: #3b82f6; animation: spinner 1.5s linear infinite; }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+    </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col p-3 md:p-5">
+
+    <!-- 압축된 헤더 -->
+    <header class="max-w-full mx-auto w-full mb-3 flex flex-col md:flex-row items-center justify-between gap-3 shrink-0">
+        <div class="flex flex-col items-center md:items-start">
+            <h1 class="text-xl md:text-2xl font-bold text-slate-800 flex items-center gap-2">
+                <span>📊 학생 성장 관리</span>
+                <span class="text-xs font-normal text-slate-400 hidden md:inline">개발자: 가치있는 미래교육 연구소 대표 김병찬</span>
+            </h1>
+        </div>
+        <div class="flex gap-2 w-full md:w-auto">
+            <input type="text" id="sheetUrl" placeholder="스프레드시트 URL 입력" 
+                class="w-full md:w-80 px-3 py-1.5 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+            <button onclick="loadData()" id="loadBtn" class="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-sm font-semibold hover:bg-blue-700 transition shrink-0">
+                불러오기
+            </button>
+        </div>
+    </header>
+
+    <!-- 로딩 스피너 -->
+    <div id="loadingSpinner" class="hidden absolute inset-0 bg-white/50 z-50 flex justify-center items-center">
+        <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-10 w-10"></div>
+    </div>
+
+    <!-- 메인 대시보드 영역 -->
+    <main id="dashboardContent" class="flex-1 flex flex-col gap-3 min-h-0 hidden">
+        
+        <!-- 상단 요약 (더 작게) -->
+        <div class="grid grid-cols-3 gap-3 shrink-0">
+            <div class="glass-card p-3 shadow-sm flex flex-col justify-center items-center">
+                <p class="text-slate-500 text-[11px] uppercase tracking-wider font-semibold">전체 누적</p>
+                <h2 id="totalCount" class="text-2xl font-bold text-slate-800">0</h2>
+            </div>
+            <div class="glass-card p-3 shadow-sm border-b-2 border-emerald-500 flex flex-col justify-center items-center">
+                <p class="text-emerald-600 text-[11px] uppercase tracking-wider font-semibold">칭찬 건수</p>
+                <h2 id="totalPraise" class="text-2xl font-bold text-emerald-600">0</h2>
+            </div>
+            <div class="glass-card p-3 shadow-sm border-b-2 border-rose-500 flex flex-col justify-center items-center">
+                <p class="text-rose-600 text-[11px] uppercase tracking-wider font-semibold">아쉬움 건수</p>
+                <h2 id="totalRegret" class="text-2xl font-bold text-rose-600">0</h2>
+            </div>
+        </div>
+
+        <!-- 하단 데이터 영역 (반반 레이아웃) -->
+        <div class="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-3 min-h-0">
+            
+            <!-- 왼쪽: 차트 영역 -->
+            <div class="flex flex-col gap-3 min-h-0">
+                <div class="glass-card p-4 shadow-sm flex-1 flex flex-col min-h-0">
+                    <h3 class="text-sm font-bold text-slate-800 mb-2 shrink-0">학생별 누적 현황 (Top 10)</h3>
+                    <div class="flex-1 relative min-h-0">
+                        <canvas id="studentChart"></canvas>
+                    </div>
+                </div>
+                <div class="glass-card p-4 shadow-sm h-1/3 shrink-0 flex flex-col min-h-0">
+                    <h3 class="text-sm font-bold text-slate-800 mb-2 shrink-0">학급 데이터 비율</h3>
+                    <div class="flex-1 relative flex justify-center items-center">
+                        <canvas id="ratioChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 오른쪽: 테이블 영역 -->
+            <div class="glass-card shadow-sm flex flex-col min-h-0 overflow-hidden">
+                <div class="px-4 py-3 border-b border-slate-100 flex justify-between items-center shrink-0">
+                    <h3 class="text-sm font-bold text-slate-800">실시간 데이터 로그</h3>
+                    <select id="studentFilter" onchange="filterData()" class="px-2 py-1 border rounded bg-white text-xs focus:outline-none">
+                        <option value="all">전체 학생</option>
+                    </select>
+                </div>
+                <div class="flex-1 overflow-y-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-50 text-slate-600 text-[11px] sticky top-0 z-10 shadow-sm">
+                            <tr>
+                                <th class="px-4 py-2 font-semibold">시간</th>
+                                <th class="px-4 py-2 font-semibold">교사</th>
+                                <th class="px-4 py-2 font-semibold">학생</th>
+                                <th class="px-4 py-2 font-semibold text-center">구분</th>
+                                <th class="px-4 py-2 font-semibold">내용</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dataTableBody" class="divide-y divide-slate-100 text-[12px]"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 초기 화면 -->
+    <div id="welcomeMessage" class="flex-1 flex flex-col justify-center items-center text-center">
+        <div class="text-5xl mb-4">📋</div>
+        <h2 class="text-xl font-bold text-slate-700 mb-2">대시보드 준비 완료</h2>
+        <p class="text-sm text-slate-400">구글 스프레드시트 공유 URL을 입력해주세요.</p>
+        <p class="mt-8 text-xs text-slate-300 italic">개발자: 가치있는 미래교육 연구소 대표 김병찬</p>
+    </div>
+
+    <script>
+        let rawData = [];
+        let chartInstance1 = null;
+        let chartInstance2 = null;
+
+        async function loadData() {
+            const urlInput = document.getElementById('sheetUrl').value.trim();
+            if (!urlInput) { alert('URL을 입력해주세요.'); return; }
+
+            let sheetId = "";
+            let gid = "0";
+            let isPublished = false;
+
+            const pubMatch = urlInput.match(/\/d\/e\/([a-zA-Z0-9-_]+)/);
+            const stdMatch = urlInput.match(/\/d\/([a-zA-Z0-9-_]+)/);
+            const gidMatch = urlInput.match(/[#&]gid=([0-9]+)/);
+
+            if (pubMatch) { sheetId = pubMatch[1]; isPublished = true; } 
+            else if (stdMatch) { sheetId = stdMatch[1]; }
+            if (gidMatch) gid = gidMatch[1];
+
+            if (!sheetId) { alert('URL 형식이 올바르지 않습니다.'); return; }
+
+            document.getElementById('loadingSpinner').classList.remove('hidden');
+            document.getElementById('welcomeMessage').classList.add('hidden');
+
+            const timestamp = new Date().getTime();
+            let csvUrl = isPublished 
+                ? `https://docs.google.com/spreadsheets/d/e/${sheetId}/pub?output=csv&gid=${gid}&t=${timestamp}`
+                : `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}&t=${timestamp}`;
+
+            try {
+                const response = await fetch(csvUrl);
+                if (!response.ok) throw new Error('데이터 로드 실패 (권한 설정을 확인하세요)');
+                
+                const csvText = await response.text();
+                if (csvText.trim().startsWith('<!DOCTYPE')) throw new Error('시트를 공개 상태로 설정해주세요.');
+
+                processData(csvText);
+                
+                document.getElementById('loadingSpinner').classList.add('hidden');
+                document.getElementById('dashboardContent').classList.remove('hidden');
+            } catch (error) {
+                document.getElementById('loadingSpinner').classList.add('hidden');
+                document.getElementById('welcomeMessage').classList.remove('hidden');
+                alert(error.message);
+            }
+        }
+
+        function processData(csv) {
+            const lines = csv.split(/\r?\n/);
+            const parsedData = lines.slice(1).map(line => {
+                const row = [];
+                let inQuotes = false, currentValue = "";
+                for (let i = 0; i < line.length; i++) {
+                    const char = line[i];
+                    if (char === '"') inQuotes = !inQuotes;
+                    else if (char === ',' && !inQuotes) { row.push(currentValue.trim()); currentValue = ""; }
+                    else currentValue += char;
+                }
+                row.push(currentValue.trim());
+                return row;
+            }).filter(row => row.length >= 4 && row[0] !== "" && row[2] !== "");
+
+            rawData = parsedData.map(row => ({
+                timestamp: (row[0] || '').split(' ')[0], // 날짜만 표시하여 압축
+                teacher: row[1] || '-',
+                student: row[2] || '-',
+                category: row[3] || '-',
+                content: row[4] || ''
+            })).reverse(); 
+
+            updateDashboard(rawData);
+            updateFilter(rawData);
+        }
+
+        function updateDashboard(data) {
+            const praise = data.filter(d => d.category.includes('칭찬')).length;
+            const regret = data.filter(d => d.category.includes('아쉬움')).length;
+
+            document.getElementById('totalCount').innerText = data.length.toLocaleString();
+            document.getElementById('totalPraise').innerText = praise.toLocaleString();
+            document.getElementById('totalRegret').innerText = regret.toLocaleString();
+
+            renderTable(data);
+            renderCharts(data);
+        }
+
+        function renderTable(data) {
+            const tbody = document.getElementById('dataTableBody');
+            tbody.innerHTML = '';
+            data.forEach(item => {
+                const isPraise = item.category.includes('칭찬');
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-slate-50 transition-colors border-b border-slate-50';
+                row.innerHTML = `
+                    <td class="px-4 py-2 text-slate-400 whitespace-nowrap">${item.timestamp}</td>
+                    <td class="px-4 py-2 font-medium text-slate-600 whitespace-nowrap">${item.teacher}</td>
+                    <td class="px-4 py-2 font-bold text-slate-800 whitespace-nowrap">${item.student}</td>
+                    <td class="px-4 py-2 text-center">
+                        <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${isPraise ? 'praise-bg' : 'regret-bg'}">
+                            ${isPraise ? '칭찬' : '아쉬움'}
+                        </span>
+                    </td>
+                    <td class="px-4 py-2 text-slate-600 truncate max-w-[150px]" title="${item.content}">${item.content}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        function updateFilter(data) {
+            const filter = document.getElementById('studentFilter');
+            const students = [...new Set(data.map(d => d.student))].sort();
+            const currentVal = filter.value;
+            filter.innerHTML = '<option value="all">전체 학생</option>';
+            students.forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s; opt.innerText = s;
+                filter.appendChild(opt);
+            });
+            if ([...filter.options].some(o => o.value === currentVal)) filter.value = currentVal;
+        }
+
+        function filterData() {
+            const val = document.getElementById('studentFilter').value;
+            const filtered = val === 'all' ? rawData : rawData.filter(d => d.student === val);
+            renderTable(filtered);
+        }
+
+        function renderCharts(data) {
+            const studentStats = {};
+            data.forEach(d => {
+                if (!studentStats[d.student]) studentStats[d.student] = { praise: 0, regret: 0 };
+                if (d.category.includes('칭찬')) studentStats[d.student].praise++;
+                else if (d.category.includes('아쉬움')) studentStats[d.student].regret++;
+            });
+
+            const sortedStudents = Object.keys(studentStats)
+                .sort((a, b) => (studentStats[b].praise + studentStats[b].regret) - (studentStats[a].praise + studentStats[a].regret))
+                .slice(0, 10);
+
+            if (chartInstance1) chartInstance1.destroy();
+            chartInstance1 = new Chart(document.getElementById('studentChart'), {
+                type: 'bar',
+                data: {
+                    labels: sortedStudents,
+                    datasets: [
+                        { label: '칭찬', data: sortedStudents.map(s => studentStats[s].praise), backgroundColor: '#10b981', borderRadius: 2 },
+                        { label: '아쉬움', data: sortedStudents.map(s => studentStats[s].regret), backgroundColor: '#f43f5e', borderRadius: 2 }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    indexAxis: 'y',
+                    scales: { y: { stacked: true, ticks: { font: { size: 10 } } }, x: { stacked: true, ticks: { stepSize: 1 } } },
+                    plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } }
+                }
+            });
+
+            const totalPraise = data.filter(d => d.category.includes('칭찬')).length;
+            const totalRegret = data.length - totalPraise;
+
+            if (chartInstance2) chartInstance2.destroy();
+            chartInstance2 = new Chart(document.getElementById('ratioChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['칭찬', '아쉬움'],
+                    datasets: [{ data: [totalPraise, totalRegret], backgroundColor: ['#10b981', '#f43f5e'], borderWidth: 0 }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 10 } } } },
+                    cutout: '60%'
+                }
+            });
+        }
+    </script>
+</body>
+</html>
